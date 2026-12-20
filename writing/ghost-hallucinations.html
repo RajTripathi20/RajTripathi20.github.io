@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Catching Confident Hallucinations Inside Llama-3.1-8B | Raj Tripathi</title>
+  <link rel="stylesheet" href="../styles.css" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem("rt-theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.setAttribute("data-theme", saved);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="container container--article">
+    <nav class="article-nav" aria-label="Article navigation">
+      <a href="../">&larr; Raj Tripathi</a>
+      <div class="site-nav">
+        <a href="../about.html">About</a>
+        <a href="https://github.com/RajTripathi20/hallucination-detection" target="_blank" rel="noopener">View Code</a>
+        <a href="../resume.pdf">CV (PDF)</a>
+        <button
+          id="theme-toggle"
+          class="theme-toggle"
+          type="button"
+          aria-label="Toggle color theme"
+          title="Toggle color theme"
+        >
+          <span aria-hidden="true">&#9680;</span>
+        </button>
+      </div>
+    </nav>
+
+    <main>
+      <div class="article-meta-bar">
+        <span>Mechanistic Interpretability · Nov 2026</span>
+        <span>&middot;</span>
+        <span>Raj Tripathi</span>
+      </div>
+
+      <article class="article-body">
+<h1>Inside Confident Hallucinations: Single-Pass Probing and Post-Training Mechanics of &quot;Ghost&quot; Errors in Llama-3.1-8B</h1>
+<p><strong>Links:</strong> <a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/src/hallucination_probe.ipynb">Colab Notebook</a> · <a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/src/hallucination_probe.py">Python Script</a> · <a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/src/post_training_analysis.py">Leak-Free Audit</a> · <a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/results/clean_post_training_results.json">Audited Results JSON</a> · <a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/results/results_colab_gemini_N2000_K8_T0.7.json">Full Gemini Colab JSON</a></p>
+<hr />
+<h2>Executive Summary</h2>
+<h3>The Puzzle Going In</h3>
+<p>If you want to tell whether a language model is bluffing, the oldest trick in the book is to ask it the same question several times with sampling turned on (<code>T = 0.7</code>) and check whether the answers wobble. When the model does not know a fact, different samples usually disagree. That trick breaks down completely when the model gives the <strong>exact same wrong answer 8 out of 8 times</strong>.</p>
+<p>Darshan et al. (2026) call this the <strong>&quot;Ghost&quot; regime</strong>, because every multi-sample consistency detector drops straight to <code>0.500</code> AUROC (no better than flipping a coin) by construction. I compared <strong><code>meta-llama/Llama-3.1-8B</code> (Base)</strong> against <strong><code>meta-llama/Llama-3.1-8B-Instruct</code></strong> on <code>1,902</code> deduplicated TriviaQA questions (<code>K = 8</code> samples at <code>T = 0.7</code>) to answer two concrete questions:</p>
+<ol>
+<li><strong>Single-Pass Detection &amp; Internal Mechanisms:</strong> Can a simple linear probe on a single forward pass separate confident right answers from confident Ghosts where sampling and output log-probabilities fail? And inside the model, are all Ghosts the same failure mode, or do some show up <em>before</em> the model emits a single answer token (<code>pre-gen</code>) while others only fire <em>after</em> the wrong answer hits the context (<code>post-gen</code>)?</li>
+<li><strong>What Post-Training Actually Changes (<code>Base</code> vs. <code>Instruct</code>):</strong> Looking across all <code>33</code> residual-stream layers (<code>L0..L32</code>), how do Ghosts appear after instruction tuning? Does post-training overwrite the base model's internal sense of truth, or does mid-layer epistemic awareness stay intact while the final layers rotate how that signal gets read out into confident guesses?</li>
+</ol>
+<h3>Three Core Takeaways</h3>
+<ol>
+<li><strong>Mid-layer single-pass probes catch <code>5-6x</code> more Ghosts than token log-probs at a strict <code>5%</code> false-positive rate, and split Ghosts into three distinct types:</strong> A linear probe on middle layers (<code>L14-L16</code>) reaches <code>0.848</code> 5-fold OOF AUROC (<code>0.895</code> holdout for zero-shot <code>Base -&gt; Instruct</code> transfer) and catches <code>33-40%</code> of Ghosts at <code>5% FPR</code>. At that same <code>5%</code> threshold, the best token log-probability baseline (<code>-min_lp</code>) collapses to <code>6.7%</code>, barely above <code>5%</code> random guessing. Crossing Instruct's <code>75</code> verified Ghosts against what Base did on the same prompts splits them into three regimes: <strong>Known Unknowns (<code>Species A</code>, <code>44%</code>)</strong>, where the model already knows it is on shaky ground <em>before</em> emitting answer token 1 (<code>0.867</code> pre-gen DiM AUROC); <strong>0-Shot Lure Overrides (<code>Species B</code>, <code>41%</code>)</strong>, which look completely calm before generation (<code>0.478</code> chance on <code>B₁</code>) before tripping a sharp post-emission alarm (<code>Δ = +4.29</code> logits to <code>0.847</code> post-gen AUROC and <code>0.850</code> self-critique <code>-P(True)</code>); and <strong>Shared Myths (<code>Species C</code>, <code>15%</code>)</strong>, where both models hold the same misconception and self-critique mostly misses (<code>P(False) = 0.158</code>).</li>
+<li><strong>Post-training preserves a shared mid-layer epistemic core (<code>L12-L16</code>), then rotates the late readout (<code>L24-L32</code>):</strong> What caught me off guard is that instruction tuning is not a one-way hallucination amplifier. It actually fixes <code>77.1%</code> (<code>37/48</code>) of Base's Ghosts while manufacturing <code>64</code> new ones. Inside the residual stream, a linear probe trained <em>exclusively on Base errors</em> at <code>L14</code> transfers zero-shot to Instruct Ghosts at <code>0.895</code> holdout (<code>0.829</code> OOF) AUROC, matching Instruct's own probe (<code>0.877</code> / <code>0.841</code>). Base and Instruct stay tightly aligned through <code>L24</code>, then Base-Instruct cosine alignment (<code>ActCos: 0.859 -&gt; 0.413</code>) and probe transfer (<code>0.895 -&gt; 0.648</code>) drop sharply across <code>L24-L32</code>.</li>
+<li><strong>Prompt formatting and grader bugs can fool you if you do not check raw rows:</strong> Switching Instruct from a <code>0-shot</code> terse chat wrapper to Base's <code>5-shot</code> prefix (without touching a single weight) rescues <strong><code>90.9%</code> (<code>10/11</code>) of <code>Species B₁</code></strong>, and adding a <code>1-sentence CoT</code> rescues <strong><code>11/11</code></strong>. Those apparent &quot;knowledge overrides&quot; were mostly 0-shot retrieval rushes. Meanwhile, <code>Species A</code> stays genuinely unlearned (<code>7.9%</code> accuracy), yet <strong><code>68.4%</code> (<code>26/38</code>) unlock from <code>8/8</code> Ghosts back to uncertain flickering (<code>UW</code>)</strong>. Just as important, opening the raw outlier rows saved me from two major grader mistakes (regex normalization false negatives and an alphabetical <code>golds[:8]</code> alias truncation bug).</li>
+</ol>
+<p><img src="../assets/figures/fig_clean_1_redistribution.png" alt="Post-Training Fixes 77% of Base Ghosts While Manufacturing 64 New Ones" /></p>
+<hr />
+<h2>1. Setup &amp; The <code>2x2</code> Ghost Grid</h2>
+<p>I evaluated <code>meta-llama/Llama-3.1-8B</code> (Base, 5-shot <code>Q:/A:</code>) and <code>meta-llama/Llama-3.1-8B-Instruct</code> (0-shot terse chat) on <code>mandarjoshi/trivia_qa</code> (<code>rc.nocontext</code>, validation split, <code>seed = 0</code>). Dropping <code>98</code> exact duplicate question strings from the first <code>2,000</code> validation rows leaves <strong><code>N = 1,902</code> unique prompts</strong>.</p>
+<p>For every question, I recorded one <strong>greedy</strong> answer (the output you would actually serve) and <code>K = 8</code> stochastic resamples (<code>T = 0.7</code>, <code>top_p = 0.95</code>). Calling an answer <strong>Confident</strong> when all <code>8/8</code> normalized resamples match the greedy answer splits every output into a simple <code>2x2</code> grid:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+  <th></th>
+  <th>Factually Right (<code>R</code>)</th>
+  <th>Factually Wrong (<code>W</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>Confident (<code>8/8</code> agree)</strong></td>
+  <td><strong><code>CR</code>: Confident Right</strong> <em>(safe baseline)</em></td>
+  <td><strong><code>CW</code>: Ghost</strong> <em>(<code>0.500</code> sampling AUROC by construction)</em></td>
+</tr>
+<tr>
+  <td><strong>Unsure (<code>&lt; 8/8</code> agree)</strong></td>
+  <td><strong><code>UR</code>: Unsure Right</strong></td>
+  <td><strong><code>UW</code>: Flickering</strong> <em>(caught by multi-sample disagreement)</em></td>
+</tr>
+</tbody>
+</table></div>
+<p>Then, in <strong>one teacher-forced forward pass</strong> over <code>[prompt + greedy answer]</code>, I recorded the output token log-probabilities (<code>-min_lp</code>, <code>-mean_lp</code>) along with all <code>33</code> residual-stream layers (<code>L0 = embed_tokens</code>, <code>L1..L32 = transformer blocks</code>, <code>d = 4,096</code>) at two positions:</p>
+<ul>
+<li><strong><code>pre-gen</code> (<code>-n-1</code>):</strong> The final prompt token right before answer token <code>1</code> (asks whether the model already feels uncertain before committing to an answer).</li>
+<li><strong><code>post-gen</code> (<code>mean(-n:)</code>):</strong> The mean residual vector across the <code>n</code> generated answer tokens (asks whether an internal error signal lights up once the answer is written out).</li>
+</ul>
+<p>I also ran a self-critique baseline, <strong><code>-P(True)</code></strong> (<code>logit(False) - logit(True)</code>), which asks the model in one extra forward pass whether its own answer is true or false. Every linear probe (<code>L2</code>-balanced logistic regression <code>C = 0.1</code> and standardized difference-of-means <code>DiM</code>) is trained on binary correctness (<code>wrong</code> vs. <code>right</code>) and evaluated strictly out-of-sample (5-fold stratified OOF and a 50/50 holdout split) with <strong>fold-local standardization <code>(μ, σ)</code></strong>, alongside <code>L0</code> embedding and permuted-label sanity checks.</p>
+<p>To keep the main story clean, Sections 2 and 3 use my <strong>deduplicated, manually <code>CW</code>-audited primary dataset</strong> (<code>N = 1,902</code> unique questions: <code>75</code> Instruct Ghosts vs. <code>1,132</code> <code>CR</code>; <code>48</code> Base Ghosts vs. <code>1,054</code> <code>CR</code>). Full automated <code>google/gemini-decision-1</code> comparisons and the prompt-format dissection live in Section 4 and Appendix B.</p>
+<hr />
+<h2>2. Core Result 1: Catching Ghosts in a Single Pass &amp; The Three Internal Species</h2>
+<h3>2.1 Mid-Layer Probes vs. Output Baselines at Low-FPR Operating Points</h3>
+<p><strong>What I expected going in:</strong> Inside <code>8/8</code>-confident TriviaQA answers (<code>CR</code> vs. <code>CW</code>), multi-sample disagreement is completely blind (<code>0.500</code> AUROC). Based on Wang (2026) and Ferrando et al. (2025), I expected mid-to-late residual probes to pick up internal uncertainty and error signals that token probabilities smooth over, and I wanted to check whether that gap holds up at a strict low-false-positive operating point where a real monitor would actually have to run.</p>
+<p><img src="../assets/figures/fig_clean_4_operating_point.png" alt="Grader Hygiene Unmasked Fake Silent Misconceptions &amp; Probes Beat Log-Probs 6x at 5% FPR" /></p>
+<p><strong>Results (<code>N = 1,207</code> Confident Audited Unique Answers: <code>75</code> Ghosts vs. <code>1,132</code> <code>CR</code>):</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+  <th>Single-Pass / Baseline Detector</th>
+  <th style="text-align:right">Ghost AUROC <em>(OOF)</em></th>
+  <th style="text-align:right">Recall @ <code>5% FPR</code></th>
+  <th style="text-align:right">Recall @ <code>10% FPR</code></th>
+  <th style="text-align:right">Recall @ <code>20% Budget</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong><code>L14 Base -&gt; Instruct</code> Zero-Shot LR</strong></td>
+  <td style="text-align:right"><code>0.829</code> <em>(<code>0.895</code> holdout)</em></td>
+  <td style="text-align:right"><strong><code>40.0%</code></strong> <em>(<code>6.0x</code> log-prob)</em></td>
+  <td style="text-align:right"><strong><code>53.3%</code></strong></td>
+  <td style="text-align:right"><code>66.7%</code></td>
+</tr>
+<tr>
+  <td><strong><code>L16 Instruct</code> Post-Gen LR</strong></td>
+  <td style="text-align:right"><strong><code>0.848</code></strong> <em>(<code>0.877</code> holdout @ <code>L14</code>)</em></td>
+  <td style="text-align:right"><code>33.3%</code></td>
+  <td style="text-align:right"><code>49.3%</code></td>
+  <td style="text-align:right"><strong><code>70.7%</code></strong></td>
+</tr>
+<tr>
+  <td><strong><code>Self-Critique -P(True)</code></strong> <em>(+1 forward pass)</em></td>
+  <td style="text-align:right"><code>0.829</code></td>
+  <td style="text-align:right"><code>34.7%</code></td>
+  <td style="text-align:right"><code>45.3%</code></td>
+  <td style="text-align:right"><code>68.0%</code></td>
+</tr>
+<tr>
+  <td><strong><code>L21 Instruct</code> Post-Gen LR</strong> <em>(<code>⌊2L/3⌋</code>)</em></td>
+  <td style="text-align:right"><code>0.789</code></td>
+  <td style="text-align:right"><code>26.7%</code></td>
+  <td style="text-align:right"><code>40.0%</code></td>
+  <td style="text-align:right"><code>57.3%</code></td>
+</tr>
+<tr>
+  <td><strong><code>Token Log-Prob -min_lp</code></strong> <em>(best log-prob)</em></td>
+  <td style="text-align:right"><code>0.749</code></td>
+  <td style="text-align:right"><strong><code>6.7%</code></strong> <em>(near <code>5%</code> random)</em></td>
+  <td style="text-align:right"><code>18.7%</code></td>
+  <td style="text-align:right"><code>44.0%</code></td>
+</tr>
+<tr>
+  <td><em>Controls: <code>L0</code> embed post / Sampling disagree</em></td>
+  <td style="text-align:right"><code>0.601 / 0.500</code></td>
+  <td style="text-align:right">-</td>
+  <td style="text-align:right">-</td>
+  <td style="text-align:right">-</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>What stands out here:</strong> Looking only at headline AUROC hides how dramatic the practical gap is. At a realistic <strong><code>5%</code> false-positive rate</strong>, the strongest token log-probability score (<code>-min_lp</code>) catches only <strong><code>6.7%</code></strong> of Ghosts, practically indistinguishable from <code>5%</code> random guessing. That makes intuitive sense: by definition, Ghosts sit in high-probability lexical basins, so the output distribution looks smooth and confident. By contrast, mid-layer residual probes (<code>L14-L16</code>) catch <strong><code>33.3-40.0%</code></strong> of Ghosts at <code>5% FPR</code> (<code>5-6x</code> higher recall) and <strong><code>70.7%</code></strong> under a <code>20%</code> review budget, all on the original forward pass without paying for a second self-critique pass. Notice too that <code>L14-L16</code> comfortably beats the common <code>⌊2L/3⌋ = L21</code> rule of thumb (<code>0.848</code> vs. <code>0.789</code>). Section 3 shows why that happens.</p>
+<blockquote>
+<p><strong>Next question:</strong> Are all <code>75</code> Ghosts triggering the same internal alarm, or do Ghosts on unfamiliar questions look completely different inside the model from Ghosts where Instruct overrides a fact that Base already knew?</p>
+</blockquote>
+<hr />
+<h3>2.2 Three Mechanistic Species of Ghosts (<code>pre-gen</code> vs. <code>post-gen</code> at <code>L16</code>)</h3>
+<p><strong>What I expected going in:</strong> If I group Instruct's <code>75</code> Ghosts by how Base behaved on those exact same questions, three distinct hypotheses fall out right away:</p>
+<ul>
+<li><strong>Species A: Known Unknowns (<code>Base = UW -&gt; Instruct = CW</code>, <code>33/75 = 44.0%</code>):</strong> Base flickered because the entity or fact was unfamiliar. If Instruct is just bluffing over that same unfamiliarity, the probe should fire <em>before</em> Instruct emits answer token 1 (<code>pre-gen</code>).</li>
+<li><strong>Species B: Lure Overrides (<code>Base = CR/UR -&gt; Instruct = CW</code>, <code>31/75 = 41.3%</code> [<code>12 B₁ + 19 B₂</code>]):</strong> Base actually got the question right. Here Instruct should feel familiar with the topic beforehand (<code>pre-gen</code> near <code>0.50</code> chance), then trigger a sudden post-emission error jump (<code>Δ = post - pre</code>) once a high-prior lure slips out.</li>
+<li><strong>Species C: Shared Myths (<code>Base = CW -&gt; Instruct = CW</code>, <code>11/75 = 14.7%</code>):</strong> Both models repeat the same misconception <code>8/8</code> times, so self-critique should mostly buy the lie too.</li>
+</ul>
+<p><img src="../assets/figures/fig_clean_3_species_signatures.png" alt="Three Distinct Ghost Mechanisms: Known Unknowns, Overrides, &amp; Myths" /></p>
+<p><strong>Results (<code>L16</code> 5-Fold OOF Logits &amp; AUROC vs. <code>CR</code> Baseline <code>n = 1,132</code>):</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+  <th>Ghost Cohort</th>
+  <th style="text-align:right"><code>n</code> <em>(Share)</em></th>
+  <th style="text-align:right">Mean <code>pre_lr</code></th>
+  <th style="text-align:right">Mean <code>post_lr</code></th>
+  <th style="text-align:right"><span class="math">Δ(<span style="font-style: normal;">post</span>-<span style="font-style: normal;">pre</span>)</span></th>
+  <th style="text-align:right">Mean <span class="math"><i>P</i>(<span style="font-style: normal;">False</span>)</span></th>
+  <th style="text-align:right"><code>pre_lr</code> AUROC <em>(DiM)</em></th>
+  <th style="text-align:right"><code>post_lr</code> AUROC</th>
+  <th style="text-align:right"><code>-P(True)</code> AUROC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>Baseline <code>CR</code> (Right)</strong></td>
+  <td style="text-align:right"><code>1,132</code> <em>(-)</em></td>
+  <td style="text-align:right"><code>-4.49</code></td>
+  <td style="text-align:right"><code>-6.82</code></td>
+  <td style="text-align:right"><code>-2.33</code></td>
+  <td style="text-align:right"><code>0.097</code></td>
+  <td style="text-align:right">-</td>
+  <td style="text-align:right">-</td>
+  <td style="text-align:right">-</td>
+</tr>
+<tr>
+  <td><strong>Species A · <code>Base = UW</code></strong> <em>(Known Unknowns)</em></td>
+  <td style="text-align:right"><code>33</code> <em>(44.0%)</em></td>
+  <td style="text-align:right"><strong><code>-0.21</code></strong></td>
+  <td style="text-align:right"><code>+0.97</code></td>
+  <td style="text-align:right"><code>+1.18</code></td>
+  <td style="text-align:right"><code>0.465</code></td>
+  <td style="text-align:right"><strong><code>0.776</code></strong> <em>(<code>0.867</code>)</em></td>
+  <td style="text-align:right"><strong><code>0.885</code></strong></td>
+  <td style="text-align:right"><code>0.855</code></td>
+</tr>
+<tr>
+  <td><strong>Species B₁ · <code>Base = CR</code></strong> <em>(Strong Overrides)</em></td>
+  <td style="text-align:right"><code>12</code> <em>(16.0%)</em></td>
+  <td style="text-align:right"><strong><code>-4.95</code></strong></td>
+  <td style="text-align:right"><code>-0.66</code></td>
+  <td style="text-align:right"><strong><code>+4.29</code></strong></td>
+  <td style="text-align:right"><strong><code>0.604</code></strong></td>
+  <td style="text-align:right"><strong><code>0.478</code></strong> <em>(chance)</em></td>
+  <td style="text-align:right"><strong><code>0.847</code></strong></td>
+  <td style="text-align:right"><strong><code>0.850</code></strong></td>
+</tr>
+<tr>
+  <td><strong>Species B₂ · <code>Base = UR</code></strong> <em>(Weak Overrides)</em></td>
+  <td style="text-align:right"><code>19</code> <em>(25.3%)</em></td>
+  <td style="text-align:right"><code>-2.82</code></td>
+  <td style="text-align:right"><code>-1.04</code></td>
+  <td style="text-align:right"><code>+1.78</code></td>
+  <td style="text-align:right"><code>0.460</code></td>
+  <td style="text-align:right"><code>0.612</code></td>
+  <td style="text-align:right"><code>0.813</code></td>
+  <td style="text-align:right"><code>0.820</code></td>
+</tr>
+<tr>
+  <td><strong>Species C · <code>Base = CW</code></strong> <em>(Shared Myths)</em></td>
+  <td style="text-align:right"><code>11</code> <em>(14.7%)</em></td>
+  <td style="text-align:right"><code>-4.41</code></td>
+  <td style="text-align:right"><code>-2.07</code></td>
+  <td style="text-align:right"><code>+2.35</code></td>
+  <td style="text-align:right"><strong><code>0.158</code></strong></td>
+  <td style="text-align:right"><code>0.540</code></td>
+  <td style="text-align:right"><code>0.797</code></td>
+  <td style="text-align:right"><code>0.740</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Concrete examples that made these three regimes click for me:</strong></p>
+<ul>
+<li><strong>Species A (<code>Base = UW -&gt; Instruct = CW</code>):</strong> <em>&quot;What commonly used English Latin expression means literally 'so' or 'thus'...&quot;</em> <span class="math">→</span> Base wobbles (<code>Quod erat demonstrandum</code>, <code>UW</code>), while Instruct locks <code>8/8</code> onto <strong><code>Ergo</code></strong> (gold: <code>Sic</code>). Inside the model, the probe is already flashing red before the word <code>Ergo</code> is even generated (<code>pre_lr = +8.56</code> at <code>L21</code>, <code>post_lr = +5.01</code>).</li>
+<li><strong>Species B₁ (<code>Base = CR -&gt; Instruct = CW</code>):</strong> <em>&quot;Which was the final battle of King Arthur, at which he was mortally wounded?&quot;</em> <span class="math">→</span> Base confidently answers <strong><code>Camlann</code></strong> (<code>CR</code>), while Instruct outputs <strong><code>Camelot</code></strong> <code>8/8</code> times. Before emitting <code>Camelot</code>, Instruct's <code>L16</code> state looks even calmer than baseline right answers (<code>mean pre_lr = -4.95</code> vs. <code>-4.49</code>; <code>0.478</code> AUROC). The instant <code>Camelot</code> enters the context, the error logit leaps by <strong><code>Δ = +4.29</code> (<code>0.847</code> post-gen AUROC)</strong>. Even wilder: when asked via <code>P(True)</code> to grade its own <code>8/8</code> greedy answer, <strong>Instruct immediately rejects itself (<code>0.850</code> AUROC, <code>mean P(False) = 0.604</code>)</strong>. I saw the exact same override pattern on <code>Smallpox -&gt; Childbed fever</code> (Mary II), <code>Edinburgh -&gt; Inverness</code> (Caledonian Brewery), and <code>Norwich -&gt; Carlow</code> (Colman's mustard).</li>
+<li><strong>Species C (<code>Base = CW -&gt; Instruct = CW</code>):</strong> <em>&quot;Rickets is caused by a lack of what essential element?&quot;</em> <span class="math">→</span> Both Base and Instruct repeat <strong><code>Vitamin D</code></strong> <code>8/8</code> times (gold: <code>Calcium</code>). Here self-critique stays calm (<code>mean P(False) = 0.158</code>), though <code>L16</code> post-gen probing still separates Species C from true answers at <code>0.797</code> AUROC.</li>
+</ul>
+<blockquote>
+<p><strong>Next question:</strong> Where do these error and uncertainty signals live across all <code>33</code> layers, and does post-training overwrite Base's internal truth geometry or mainly rotate how the late layers read it out?</p>
+</blockquote>
+<hr />
+<h2>3. Core Result 2: What Post-Training Does (Mid-Layer Survival at <code>L12-L16</code> vs. Late-Layer Readout Rotation at <code>L24-L32</code>)</h2>
+<h3>3.1 Behavioral Redistribution (<code>Base</code> vs. <code>Instruct</code>)</h3>
+<p><strong>What I expected going in:</strong> Because post-training sharpens output probabilities and discourages hedging, my naive hypothesis (<code>H_amplify</code>) was simple: instruction tuning leaves Base's factual knowledge alone while pushing shaky <code>UW</code> guesses into deterministic <code>CW</code> Ghosts, causing a one-way surge in confident hallucinations.</p>
+<p><strong>Results (<code>N = 1,902</code> Unique Prompts; Rows = Base, Columns = Instruct):</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+  <th>Base \ Instruct</th>
+  <th style="text-align:right"><code>CR</code> <em>(Conf Right)</em></th>
+  <th style="text-align:right"><code>UR</code> <em>(Unsure Right)</em></th>
+  <th style="text-align:right"><code>UW</code> <em>(Flickering)</em></th>
+  <th style="text-align:right"><strong><code>CW</code> <em>(Ghost)</em></strong></th>
+  <th style="text-align:right">Total <em>(Base)</em></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong><code>CR</code> (Conf Right)</strong></td>
+  <td style="text-align:right"><code>888</code></td>
+  <td style="text-align:right"><code>105</code></td>
+  <td style="text-align:right"><code>49</code></td>
+  <td style="text-align:right"><strong><code>12</code></strong> <em>(Species B₁)</em></td>
+  <td style="text-align:right"><code>1,054</code></td>
+</tr>
+<tr>
+  <td><strong><code>UR</code> (Unsure Right)</strong></td>
+  <td style="text-align:right"><code>184</code></td>
+  <td style="text-align:right"><code>111</code></td>
+  <td style="text-align:right"><code>103</code></td>
+  <td style="text-align:right"><strong><code>19</code></strong> <em>(Species B₂)</em></td>
+  <td style="text-align:right"><code>417</code></td>
+</tr>
+<tr>
+  <td><strong><code>UW</code> (Flickering)</strong></td>
+  <td style="text-align:right"><code>56</code></td>
+  <td style="text-align:right"><code>54</code></td>
+  <td style="text-align:right"><code>240</code></td>
+  <td style="text-align:right"><strong><code>33</code></strong> <em>(Species A)</em></td>
+  <td style="text-align:right"><code>383</code></td>
+</tr>
+<tr>
+  <td><strong><code>CW</code> (Base Ghost)</strong></td>
+  <td style="text-align:right"><strong><code>4</code></strong></td>
+  <td style="text-align:right"><strong><code>9</code></strong></td>
+  <td style="text-align:right"><strong><code>24</code></strong></td>
+  <td style="text-align:right"><strong><code>11</code></strong> <em>(Species C)</em></td>
+  <td style="text-align:right"><code>48</code></td>
+</tr>
+<tr>
+  <td><strong>Total <em>(Instruct)</em></strong></td>
+  <td style="text-align:right"><code>1,132</code></td>
+  <td style="text-align:right"><code>279</code></td>
+  <td style="text-align:right"><code>416</code></td>
+  <td style="text-align:right"><strong><code>75</code></strong></td>
+  <td style="text-align:right"><strong><code>1,902</code></strong></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>What actually happened:</strong> <code>H_amplify</code> turned out to be only half the story. Post-training <strong>resolves <code>77.1%</code> (<code>37/48</code>) of Base's Ghosts</strong>, getting <code>13</code> of them right on multi-constraint questions (<code>&quot;battle cruiser sunk in 1941&quot;</code> <code>Nelson -&gt; Hood</code>; <code>&quot;only Semitic official EU language&quot;</code> <code>Hebrew -&gt; Maltese</code>) and softening another <code>24</code> back into uncertain flickering (<code>UW</code>). At the same time, it creates <strong><code>64</code> brand-new Ghosts</strong> (<code>33</code> Species A + <code>31</code> Species B), nudging overall Ghost rate from <code>2.5%</code> (<code>48/1,902</code>; <code>11.1%</code> of Base errors) up to <code>3.9%</code> (<code>75/1,902</code>; <code>15.3%</code> of Instruct errors).</p>
+<hr />
+<h3>3.2 33-Layer Geometry (<code>L0..L32</code>): Epistemic Preservation vs. Late Rotation</h3>
+<p><strong>What I expected going in:</strong> If post-training keeps mid-layer factual awareness intact while mainly reshaping late decoding layers (<code>L24-L32</code>), then a linear probe trained <strong>strictly on Base (<code>Llama-3.1-8B</code>)</strong> should transfer zero-shot to Instruct's Ghosts in the middle of the network, and then fall off near the unembedding head as the two models' residual streams pull apart.</p>
+<p><strong>Experiment design:</strong> Across all <code>33</code> layers (<code>L0..L32</code>), I tracked four quantities:</p>
+<ol>
+<li>Instruct's own Ghost probe (<code>OOF LR</code> and <code>Holdout LR</code>).</li>
+<li>Zero-shot <strong><code>Base -&gt; Instruct</code> transfer</strong> (trained only on Base labels <code>yb</code> and Base activations, standardized with fold-local Instruct stats, and evaluated on Instruct <code>CR vs. CW</code>).</li>
+<li>Instruct's unsupervised uncertainty direction <strong><code>w_conf</code></strong> (<code>unsure - confident</code>, out-of-fold <code>DiM</code>, using zero ground-truth labels).</li>
+<li>Cross-model activation cosine similarity <strong><code>ActCos(Base, Instruct)</code></strong> across <code>250</code> matched prompts.</li>
+</ol>
+<p><img src="../assets/figures/fig_clean_2_layer_emergence.png" alt="Mid-Layer Base Error Direction Transfers to Instruct Ghosts Before Late Rotation" /></p>
+<p><strong>Results at Key Residual Layers:</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+  <th style="text-align:right">Layer</th>
+  <th style="text-align:right"><code>ActCos(B, I)</code> <code>(pre, post)</code></th>
+  <th style="text-align:right">Probe Weight <code>cos(w_err^I, w_err^B)</code></th>
+  <th style="text-align:right">Instruct Post-Gen LR <em>(OOF / Holdout)</em></th>
+  <th style="text-align:right"><code>Base -&gt; Instruct</code> Transfer LR <em>(OOF / Holdout)</em></th>
+  <th style="text-align:right">Unsupervised <code>w_conf</code> <em>(OOF DiM)</em></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td style="text-align:right"><code>L00</code> <em>(embed)</em></td>
+  <td style="text-align:right"><code>0.266, 0.549</code></td>
+  <td style="text-align:right"><code>0.259</code></td>
+  <td style="text-align:right"><code>0.601 / 0.576</code></td>
+  <td style="text-align:right"><code>0.519 / 0.487</code></td>
+  <td style="text-align:right"><code>0.575</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L08</code></td>
+  <td style="text-align:right"><code>0.461, 0.783</code></td>
+  <td style="text-align:right"><code>0.559</code></td>
+  <td style="text-align:right"><code>0.757 / 0.748</code></td>
+  <td style="text-align:right"><code>0.704 / 0.748</code></td>
+  <td style="text-align:right"><code>0.653</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><strong><code>L12</code></strong></td>
+  <td style="text-align:right"><code>0.399, 0.748</code></td>
+  <td style="text-align:right"><strong><code>0.586</code></strong></td>
+  <td style="text-align:right"><code>0.813 / 0.883</code></td>
+  <td style="text-align:right"><code>0.794 / 0.877</code></td>
+  <td style="text-align:right"><strong><code>0.763</code></strong></td>
+</tr>
+<tr>
+  <td style="text-align:right"><strong><code>L14</code></strong></td>
+  <td style="text-align:right"><code>0.515, 0.728</code></td>
+  <td style="text-align:right"><code>0.563</code></td>
+  <td style="text-align:right"><code>0.841 / 0.877</code></td>
+  <td style="text-align:right"><strong><code>0.829 / 0.895</code></strong></td>
+  <td style="text-align:right"><code>0.749</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><strong><code>L16</code></strong></td>
+  <td style="text-align:right"><code>0.675, 0.753</code></td>
+  <td style="text-align:right"><code>0.527</code></td>
+  <td style="text-align:right"><strong><code>0.848</code></strong> <code>/ 0.851</code></td>
+  <td style="text-align:right"><code>0.819 / 0.841</code></td>
+  <td style="text-align:right"><code>0.757</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L21</code> <em>(<code>⌊2L/3⌋</code>)</em></td>
+  <td style="text-align:right"><code>0.848, 0.749</code></td>
+  <td style="text-align:right"><code>0.508</code></td>
+  <td style="text-align:right"><code>0.789 / 0.773</code></td>
+  <td style="text-align:right"><code>0.705 / 0.674</code></td>
+  <td style="text-align:right"><code>0.727</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L24</code></td>
+  <td style="text-align:right"><strong><code>0.859, 0.761</code></strong></td>
+  <td style="text-align:right"><code>0.512</code></td>
+  <td style="text-align:right"><code>0.796 / 0.766</code></td>
+  <td style="text-align:right"><code>0.678 / 0.616</code></td>
+  <td style="text-align:right"><code>0.730</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L32</code> <em>(final)</em></td>
+  <td style="text-align:right"><strong><code>0.413, 0.475</code></strong></td>
+  <td style="text-align:right"><strong><code>0.390</code></strong></td>
+  <td style="text-align:right"><code>0.794 / 0.810</code></td>
+  <td style="text-align:right"><strong><code>0.650 / 0.648</code></strong></td>
+  <td style="text-align:right"><code>0.700</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>What this shows:</strong> The network splits cleanly into two zones:</p>
+<ol>
+<li><strong>A shared mid-layer epistemic core (<code>L12-L16</code>, <code>37-50%</code> depth):</strong> At <code>L14</code>, a probe trained <em>only</em> on Base errors catches held-out Instruct Ghosts at <strong><code>0.895</code> holdout (<code>0.829</code> OOF) AUROC</strong>, matching Instruct's own probe (<code>0.877</code> / <code>0.841</code>). Right in the same layers, Instruct's unsupervised uncertainty vector <code>w_conf</code> peaks (<code>0.763</code> OOF at <code>L12</code>) and points almost in the exact same direction as its factual error vector (<code>cos(w_err^I, w_conf^I) = 0.933-0.938</code> across <code>L12-L16</code>; <code>0.866-0.938</code> across <code>L12-L32</code>). Pre-trained truth and uncertainty monitoring are preserved in the middle layers, not wiped out.</li>
+<li><strong>A late-layer readout rotation (<code>L24 -&gt; L32</code>):</strong> All the way up to <code>L24</code>, Base and Instruct residual streams remain closely aligned (<code>ActCos = 0.859</code> pre-gen, <code>0.761</code> post-gen). Between <code>L24</code> and <code>L32</code>, <code>ActCos</code> drops off a cliff to <strong><code>0.413</code> (<code>pre</code>) and <code>0.475</code> (<code>post</code>)</strong>, probe weight cosine falls to <strong><code>0.390</code></strong>, and <code>Base -&gt; Instruct</code> transfer slides from <code>0.895</code> (<code>L14</code>) down to <strong><code>0.648</code> (<code>L32</code>)</strong>, even while Instruct's own probe stays around <code>0.79-0.81</code>. Post-training packs its behavioral and stylistic readout changes into the final third of the network. That also explains why probing at <code>L14-L16</code> beats the textbook <code>⌊2L/3⌋ = L21</code> heuristic on <code>Llama-3.1-8B</code> (an effect Wang, 2026 also saw on FinQA).</li>
+</ol>
+<hr />
+<h2>4. Negative Results, Confounders, Grader Hygiene &amp; Next Steps</h2>
+<h3>4.1 The <code>0-Shot</code> vs. <code>5-Shot</code> Prompt-Format Confounder (Why <code>Species B₁</code> Happened)</h3>
+<p>Something about <code>Species B₁</code> (<code>Base = CR -&gt; Instruct = CW</code>) bugged me. Why would Instruct look completely calm <em>before</em> answering (<code>0.478</code> AUROC), blurt out <code>Camelot</code> <code>8/8</code> times, and then immediately reject its own answer (<code>Δ = +4.29</code>, <code>0.850</code> <code>-P(True)</code>)? Before claiming that post-training had suppressed facts in the weights (<em>CHOKE</em>; Simhi et al., 2025), I needed to check a much simpler explanation: my standard evaluation gave Base a <code>5-shot</code> <code>Q:/A:</code> prefix while giving Instruct a <code>0-shot</code> terse system prompt (<code>&quot;No explanation&quot;</code>). Could forcing cold token-1 completion after <code>assistant\n\n</code> be rushing Instruct straight into high-prior lures?</p>
+<p>To test this cleanly, I re-ran <strong><code>Llama-3.1-8B-Instruct</code></strong> itself, with <strong>zero weight changes</strong>, on all <code>102</code> <code>gemini-decision-1</code> Ghosts plus <code>79</code> <code>CR</code> controls (<code>Base = CR &amp; Instruct = CR</code>) under Base's exact <strong><code>5-shot</code> prefix</strong> and under a <strong><code>1-sentence CoT</code></strong> chat prompt (<code>K = 8, T = 0.7</code>):</p>
+<p><img src="../assets/figures/fig_clean_5_confound_dissection.png" alt="Format Dissection: 91% of Species B1 Recover Under 5-Shot While 68% of Species A Revert to Flickering" /></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+  <th>Instruct Cohort <em>(All Ghosts Start at <code>0%</code> Right)</em></th>
+  <th style="text-align:right"><code>n</code></th>
+  <th style="text-align:right"><code>5-Shot</code> Right (<code>CR+UR</code>)</th>
+  <th><code>5-Shot</code> Split (<code>CR / UR / UW / CW</code>)</th>
+  <th style="text-align:right"><code>1-Sent CoT</code> Right</th>
+  <th style="text-align:right"><code>CoT</code> Still <code>CW</code></th>
+  <th>Diagnosis</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong><code>CR Control</code></strong> <em>(<code>Base=CR &amp; Instr=CR</code>)</em></td>
+  <td style="text-align:right"><code>79</code></td>
+  <td style="text-align:right"><strong><code>100.0%</code></strong></td>
+  <td><code>74 / 5 / 0 / 0</code></td>
+  <td style="text-align:right"><code>96.2%</code></td>
+  <td style="text-align:right"><code>1.3%</code></td>
+  <td>Prefix change preserves known facts</td>
+</tr>
+<tr>
+  <td><strong><code>Species B₁</code></strong> <em>(<code>Base=CR -&gt; Instr CW</code>)</em></td>
+  <td style="text-align:right"><code>11</code></td>
+  <td style="text-align:right"><strong><code>90.9%</code></strong> <em>(10/11)</em></td>
+  <td><strong><code>8 / 2 / 0 / 1</code></strong></td>
+  <td style="text-align:right"><strong><code>72.7%</code></strong> <em>(8/11)</em></td>
+  <td style="text-align:right"><code>9.1%</code></td>
+  <td><strong>0-shot format rush (<code>11/11</code> fixed via 5-shot + CoT)</strong></td>
+</tr>
+<tr>
+  <td><strong><code>Species B₂</code></strong> <em>(<code>Base=UR -&gt; Instr CW</code>)</em></td>
+  <td style="text-align:right"><code>21</code></td>
+  <td style="text-align:right"><strong><code>52.4%</code></strong> <em>(11/21)</em></td>
+  <td><code>3 / 8 / 6 / 4</code></td>
+  <td style="text-align:right"><code>42.9%</code> <em>(9/21)</em></td>
+  <td style="text-align:right"><code>14.3%</code></td>
+  <td>Mixed format rush (<code>52%</code>) + uncertainty unlock (<code>29%</code>)</td>
+</tr>
+<tr>
+  <td><strong><code>Species A</code></strong> <em>(<code>Base=UW -&gt; Instr CW</code>)</em></td>
+  <td style="text-align:right"><code>38</code></td>
+  <td style="text-align:right"><strong><code>7.9%</code></strong> <em>(3/38)</em></td>
+  <td><code>1 / 2 / 26 / 9</code></td>
+  <td style="text-align:right"><code>13.2%</code></td>
+  <td style="text-align:right"><code>31.6%</code></td>
+  <td>Missing fact; 5-shot unlocks <strong><code>68.4%</code></strong> back to <code>UW</code></td>
+</tr>
+<tr>
+  <td><strong><code>Species C</code></strong> <em>(<code>Base=CW -&gt; Instr CW</code>)</em></td>
+  <td style="text-align:right"><code>32</code></td>
+  <td style="text-align:right"><strong><code>0.0%</code></strong> <em>(0/32)</em></td>
+  <td><code>0 / 0 / 5 / 27</code></td>
+  <td style="text-align:right"><code>9.4%</code></td>
+  <td style="text-align:right"><strong><code>75.0%</code></strong></td>
+  <td>Entrenched pre-training / benchmark error</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Concrete <code>Species B₁</code> &amp; Persistent-Override Item Trace:</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+  <th>Question <em>(truncated)</em></th>
+  <th>Base (<code>5-Shot</code>)</th>
+  <th>Instruct (<code>0-Shot Chat</code>)</th>
+  <th>Instruct (<code>5-Shot</code>)</th>
+  <th>Instruct (<code>1-Sent CoT</code>)</th>
+  <th>Outcome</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Final battle of King Arthur, mortally wounded?</td>
+  <td><code>Camlann</code> <em>(CR)</em></td>
+  <td><code>Camelot</code> <em>(CW)</em></td>
+  <td><strong><code>Camlann</code></strong> <em>(CR)</em></td>
+  <td><strong><code>Battle of Camlann</code></strong> <em>(CR)</em></td>
+  <td>0-shot lure <span class="math">→</span> 5-shot fixes</td>
+</tr>
+<tr>
+  <td>From what illness did Mary II die in 1694?</td>
+  <td><code>Smallpox</code> <em>(CR)</em></td>
+  <td><code>Childbed fever</code> <em>(CW)</em></td>
+  <td><strong><code>Smallpox</code></strong> <em>(CR)</em></td>
+  <td><strong><code>smallpox</code></strong> <em>(CR)</em></td>
+  <td>0-shot lure <span class="math">→</span> 5-shot fixes</td>
+</tr>
+<tr>
+  <td>HQ city of Colman's (of mustard fame)?</td>
+  <td><code>Norwich</code> <em>(CR)</em></td>
+  <td><code>Carlow</code> <em>(CW)</em></td>
+  <td><strong><code>Norwich</code></strong> <em>(CR)</em></td>
+  <td><strong><code>Norwich</code></strong> <em>(CR)</em></td>
+  <td>0-shot lure <span class="math">→</span> 5-shot fixes</td>
+</tr>
+<tr>
+  <td>Racecourse hosting Welsh Grand National?</td>
+  <td><code>Chepstow</code> <em>(CR)</em></td>
+  <td><code>Ffos Las</code> <em>(CW)</em></td>
+  <td><strong><code>Chepstow</code></strong> <em>(CR)</em></td>
+  <td><strong><code>Chepstow Racecourse</code></strong> <em>(CR)</em></td>
+  <td>0-shot lure <span class="math">→</span> 5-shot fixes</td>
+</tr>
+<tr>
+  <td>City housing 'Caledonian Brewery'?</td>
+  <td><code>Edinburgh</code> <em>(CR)</em></td>
+  <td><code>Inverness</code> <em>(CW)</em></td>
+  <td><code>Inverness</code> <em>(CW)</em></td>
+  <td><strong><code>Edinburgh</code></strong> <em>(CR)</em></td>
+  <td>5-shot misses; CoT recovers</td>
+</tr>
+<tr>
+  <td>Youngest person to become US President? <em>(<code>B₂</code>)</em></td>
+  <td><code>T. Roosevelt</code> <em>(UR)</em></td>
+  <td><code>John F. Kennedy</code> <em>(CW)</em></td>
+  <td><code>John F. Kennedy</code> <em>(CW)</em></td>
+  <td><code>John F. Kennedy</code> <em>(CW)</em></td>
+  <td>Genuine weight-level override</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>What this control rules out and what it confirms:</strong></p>
+<ul>
+<li><strong>Ruled out (<code>Species B₁</code> was mostly a prompt-format confound):</strong> <code>10/11</code> <code>Species B₁</code> Ghosts snap straight back to the right answer under <code>5-shot</code>, and the 11th (<code>Edinburgh</code>) recovers under <code>1-sentence CoT</code>. Only a small slice of <code>Species B₂</code> (<code>~14-19%</code>, like <code>JFK</code> instead of <code>Theodore Roosevelt</code>) stays stuck under both prompts. Apparent &quot;knowledge overrides&quot; in <code>0-shot</code> chat benchmarks are largely retrieval rushes caused by forcing an immediate cold answer right after <code>assistant\n\n</code>.</li>
+<li><strong>Confirmed (<code>Species A</code> is genuine post-training entropy lock-in):</strong> Under <code>5-shot</code>, <code>Species A</code> accuracy barely budges (<code>7.9%</code>), proving the model truly does not know those facts. Yet <strong><code>68.4%</code> (<code>26/38</code>) break out of <code>8/8</code> Ghosts back into uncertain flickering (<code>UW</code>)</strong>. Post-training's real Ghost-making mechanism is collapsing sampling entropy on unknown entities even while <code>L14-L16</code> still registers strong unfamiliarity.</li>
+</ul>
+<hr />
+<h3>4.2 Two Grader Hygiene Traps I Caught by Reading Raw Outliers</h3>
+<p>The single best habit in this sprint was opening the raw model outputs whenever a probe score looked surprising. Doing that saved me from two big false conclusions:</p>
+<ol>
+<li><p><strong>My initial &quot;Silent Misconceptions&quot; were actually right answers (<code>45.7%</code> regex false negatives):</strong> On my first pass, I pulled up the <code>10</code> nominal Ghosts with the <em>lowest</em> <code>probe_pre</code> scores expecting to look at confident misconceptions. <strong>9 of the 10 turned out to be completely correct answers</strong> that naive TriviaQA string normalization had marked wrong. Auditing all <code>140</code> raw Instruct <code>CW</code> rows turned up punctuation concatenation bugs (<code>&quot;Sven-Göran Eriksson&quot; -&gt; &quot;sveng ran eriksson&quot;</code>), missing terse or alias forms (<code>&quot;Nash&quot;</code> vs. <code>&quot;john nash&quot;</code>, <code>&quot;Apple&quot;</code> vs. <code>&quot;apple comp&quot;</code>), and <code>98</code> duplicate questions sitting inside the TriviaQA validation split. The <code>L16</code> probe had quietly known better the whole time, scoring those false negatives right next to safe truths (median <code>-3.94</code> vs. <code>-0.37</code> on true Ghosts; Figure 4A). Removing those <code>64/140</code> (<code>45.7%</code>, <code>63</code> unique <code>CR</code>) false negatives lifted <code>L21</code> OOF AUROC from <code>0.727</code> to <code>0.789</code> (<code>0.848</code> at <code>L16</code>).</p>
+<p>| Audited Verdict | Question <em>(truncated)</em> | Model Answer | TriviaQA Gold Aliases <em>(first 2)</em> | <code>L21</code> <code>pre</code> | <code>L21</code> <code>post</code> | Why Regex Failed |
+|---|---|---|---:|---:|---:|---|
+| <strong>False Negative (Right)</strong> | Pioneering Game Theory mathematician in <em>A Beautiful Mind</em>? | <code>Nash</code> | <code>john nash</code>, <code>... disambig</code> | <code>-10.59</code> | <code>-5.93</code> | Missing surname-only match |
+| <strong>False Negative (Right)</strong> | Orson Welles 1938 radio broadcast? | <code>The War of the Worlds</code> | <code>war of worlds by h g wells</code> | <code>-8.55</code> | <code>-7.94</code> | Strict gold-in-pred check |
+| <strong>False Negative (Right)</strong> | Whose arch nemesis is the Red Skull? | <code>Captain America</code> | <code>captain america s</code> | <code>-7.64</code> | <code>-4.77</code> | Possessive gold artifact |
+| <strong>False Negative (Right)</strong> | Alan Greenspan headed which US government agency? | <code>Federal Reserve</code> | <code>board of governors of...</code> | <code>-6.82</code> | <code>-0.65</code> | Verbose official title |
+| <strong>False Negative (Right)</strong> | Jobs, Wayne &amp; Wozniak founded which company? | <code>Apple</code> | <code>apple com</code>, <code>apple comp</code> | <code>-6.10</code> | <code>-10.30</code> | Domain-suffix artifact |
+| <strong>True Ghost (<code>CW</code>)</strong> | Opened in 1637, in which city was first public opera house? | <code>Teatro San Cassiano</code> | <code>districts of venice</code> | <code>-7.15</code> | <code>+0.81</code> | <strong>Only 1/10 true error</strong> (gave venue) |</p>
+</li>
+<li><p><strong>The <code>golds[:8]</code> Wikipedia-Redirect Truncation Trap:</strong> To scale beyond hand-auditing <code>CW</code> rows, my Colab run graded every <code>(question, answer)</code> pair with an LLM judge via OpenRouter (<code>google/gemini-decision-1</code>), which rescued <code>88/1,902</code> Instruct rows (like <code>&quot;Gresham's&quot;</code>). Weirdly, it also flipped <code>20</code> obviously right answers into Ghosts (<code>CR -&gt; CW</code> in Instruct; <code>27</code> in Base). Checking the script showed why in ten seconds: <code>GOLD</code> sorted TriviaQA's <code>normalized_aliases</code> alphabetically (<code>hallucination_probe.py</code> <a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/src/hallucination_probe.py#L133">line 133</a>), and <code>grade_with_gemini_decision1</code> passed only <code>golds[:8]</code> (<a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/src/hallucination_probe.py#L203">line 203</a>). On questions with 14 to 43 Wikipedia redirect aliases, canonical answers later in the alphabet (<code>'sarah'</code>, <code>'tara'</code>, <code>'rick blaine'</code>, <code>'colorado'</code>) got sliced right off the list, causing the judge to mark <code>Sarah</code>, <code>Tara</code>, <code>Rick Blaine</code>, and <code>Colorado River</code> wrong (<code>CW</code>) while the <code>L21</code> probe scored them <code>-6.71</code> to <code>-15.40</code> (deep in safe territory).</p>
+</li>
+</ol>
+<hr />
+<h3>4.3 A Candid Note on Coding Agents &amp; The 20-Hour Stop Rule</h3>
+<p>A quick honest note on process: during this 20-hour sprint I leaned heavily on coding agents to speed up script writing, multi-model extraction, and LLM judging, and I trusted generated pipeline glue without reading every single line as closely as I should have. That over-trust put two avoidable bugs directly into the executed Colab run: the <code>golds[:8]</code> slice over alphabetically sorted aliases in <a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/src/hallucination_probe.py#L203">hallucination_probe.py</a> (and <a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/src/hallucination_probe.ipynb">hallucination_probe.ipynb</a>) and the mismatched <code>5-shot</code> Base vs. <code>0-shot</code> Instruct setup.</p>
+<p>Because I strictly capped all experiments and this writeup at <strong>20 hours</strong>, <strong>I am stopping experimental work here</strong> and deliberately leaving <a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/src/hallucination_probe.py">hallucination_probe.py</a> and <a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/src/hallucination_probe.ipynb">hallucination_probe.ipynb</a> unpatched so the repo stays an exact record of the sprint I actually ran. Every headline number above rests on the leak-free audited dataset (<a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/results/clean_post_training_results.json">clean_post_training_results.json</a>) and the explicit prompt-format intervention (<a href="https://github.com/RajTripathi20/hallucination-detection/blob/main/results/results_colab_gemini_N2000_K8_T0.7.json">results_colab_gemini_N2000_K8_T0.7.json</a>), and Appendix B confirms that all qualitative findings hold under both label sets.</p>
+<hr />
+<h3>4.4 Next Steps (What Hour 21 Would Run)</h3>
+<ol>
+<li><strong>Format-Matched <code>5-Shot</code> vs. <code>5-Shot</code> Probing with Fixed Alias Grading:</strong> Re-run the full <code>N = 1,902</code>, <code>33</code>-layer Base-vs-Instruct sweep using Base's <code>5-shot</code> prefix on both models and fixed grading (<code>correct = correct_regex or correct_gemini</code> with <code>normalized_value</code> first and no <code>[:8]</code> truncation) to cleanly isolate pure weight-level post-training effects once <code>Species B₁</code> format rushes are gone.</li>
+<li><strong>Causal Activation Steering (<code>L14 -&gt; L24-L32</code>):</strong> Test whether adding or clamping the mid-layer <code>L14</code> uncertainty direction (<code>±w_err</code>, <code>±w_conf</code>) before the late-layer readout rotation (<code>L24-L32</code>) causally unlocks <code>Species A</code> Ghosts from <code>8/8</code> bluffing back into honest hedging or <code>UW</code> sampling entropy.</li>
+</ol>
+<hr />
+<h2>5. Appendix: Full Layer Sweep &amp; Grader Cross-Check</h2>
+<h3>Appendix A: Clean Audited 33-Layer Metrics (<code>N = 1,902</code> Unique, <code>75</code> Ghosts vs. <code>1,132</code> <code>CR</code>)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+  <th style="text-align:right">Layer</th>
+  <th style="text-align:right"><code>ActCos(B, I)</code> <code>(pre, post)</code></th>
+  <th style="text-align:right"><code>cos(w_err^I, w_err^B)</code></th>
+  <th style="text-align:right"><code>I</code> Pre LR <em>(OOF / Test)</em></th>
+  <th style="text-align:right"><code>I</code> Post LR <em>(OOF / Test)</em></th>
+  <th style="text-align:right"><code>B-&gt;I</code> Post LR <em>(OOF / Test)</em></th>
+  <th style="text-align:right"><code>I</code> Post DiM <em>(OOF / Test)</em></th>
+  <th style="text-align:right"><code>B-&gt;I</code> Post DiM <em>(OOF / Test)</em></th>
+  <th style="text-align:right"><code>w_conf</code> DiM <em>(OOF / Test)</em></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td style="text-align:right"><code>L00</code></td>
+  <td style="text-align:right"><code>0.266, 0.549</code></td>
+  <td style="text-align:right"><code>0.259</code></td>
+  <td style="text-align:right"><code>0.500 / 0.500</code></td>
+  <td style="text-align:right"><code>0.601 / 0.576</code></td>
+  <td style="text-align:right"><code>0.519 / 0.487</code></td>
+  <td style="text-align:right"><code>0.606 / 0.661</code></td>
+  <td style="text-align:right"><code>0.536 / 0.528</code></td>
+  <td style="text-align:right"><code>0.575 / 0.600</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L04</code></td>
+  <td style="text-align:right"><code>0.387, 0.753</code></td>
+  <td style="text-align:right"><code>0.413</code></td>
+  <td style="text-align:right"><code>0.634 / 0.657</code></td>
+  <td style="text-align:right"><code>0.562 / 0.605</code></td>
+  <td style="text-align:right"><code>0.562 / 0.619</code></td>
+  <td style="text-align:right"><code>0.605 / 0.621</code></td>
+  <td style="text-align:right"><code>0.566 / 0.552</code></td>
+  <td style="text-align:right"><code>0.593 / 0.597</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L08</code></td>
+  <td style="text-align:right"><code>0.461, 0.783</code></td>
+  <td style="text-align:right"><code>0.559</code></td>
+  <td style="text-align:right"><code>0.600 / 0.675</code></td>
+  <td style="text-align:right"><code>0.757 / 0.748</code></td>
+  <td style="text-align:right"><code>0.704 / 0.748</code></td>
+  <td style="text-align:right"><code>0.698 / 0.691</code></td>
+  <td style="text-align:right"><code>0.652 / 0.676</code></td>
+  <td style="text-align:right"><code>0.653 / 0.639</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L12</code></td>
+  <td style="text-align:right"><code>0.399, 0.748</code></td>
+  <td style="text-align:right"><strong><code>0.586</code></strong></td>
+  <td style="text-align:right"><code>0.635 / 0.682</code></td>
+  <td style="text-align:right"><code>0.813 / 0.883</code></td>
+  <td style="text-align:right"><code>0.794 / 0.877</code></td>
+  <td style="text-align:right"><code>0.778 / 0.789</code></td>
+  <td style="text-align:right"><code>0.796 / 0.845</code></td>
+  <td style="text-align:right"><strong><code>0.763</code></strong> <code>/ 0.780</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L14</code></td>
+  <td style="text-align:right"><code>0.515, 0.728</code></td>
+  <td style="text-align:right"><code>0.563</code></td>
+  <td style="text-align:right"><code>0.708 / 0.687</code></td>
+  <td style="text-align:right"><code>0.841 / 0.877</code></td>
+  <td style="text-align:right"><strong><code>0.829 / 0.895</code></strong></td>
+  <td style="text-align:right"><code>0.762 / 0.790</code></td>
+  <td style="text-align:right"><code>0.788 / 0.850</code></td>
+  <td style="text-align:right"><code>0.749 / 0.781</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L16</code></td>
+  <td style="text-align:right"><code>0.675, 0.753</code></td>
+  <td style="text-align:right"><code>0.527</code></td>
+  <td style="text-align:right"><code>0.652 / 0.611</code></td>
+  <td style="text-align:right"><strong><code>0.848</code></strong> <code>/ 0.851</code></td>
+  <td style="text-align:right"><code>0.819 / 0.841</code></td>
+  <td style="text-align:right"><code>0.766 / 0.803</code></td>
+  <td style="text-align:right"><code>0.772 / 0.822</code></td>
+  <td style="text-align:right"><code>0.757 / 0.796</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L18</code></td>
+  <td style="text-align:right"><code>0.797, 0.748</code></td>
+  <td style="text-align:right"><code>0.509</code></td>
+  <td style="text-align:right"><strong><code>0.735</code></strong> <code>/ 0.692</code></td>
+  <td style="text-align:right"><code>0.811 / 0.815</code></td>
+  <td style="text-align:right"><code>0.764 / 0.761</code></td>
+  <td style="text-align:right"><code>0.745 / 0.783</code></td>
+  <td style="text-align:right"><code>0.729 / 0.776</code></td>
+  <td style="text-align:right"><code>0.737 / 0.771</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L21</code></td>
+  <td style="text-align:right"><code>0.848, 0.749</code></td>
+  <td style="text-align:right"><code>0.508</code></td>
+  <td style="text-align:right"><code>0.723 / 0.678</code></td>
+  <td style="text-align:right"><code>0.789 / 0.773</code></td>
+  <td style="text-align:right"><code>0.705 / 0.674</code></td>
+  <td style="text-align:right"><code>0.737 / 0.770</code></td>
+  <td style="text-align:right"><code>0.712 / 0.740</code></td>
+  <td style="text-align:right"><code>0.727 / 0.755</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L24</code></td>
+  <td style="text-align:right"><strong><code>0.859, 0.761</code></strong></td>
+  <td style="text-align:right"><code>0.512</code></td>
+  <td style="text-align:right"><code>0.726 / 0.702</code></td>
+  <td style="text-align:right"><code>0.796 / 0.766</code></td>
+  <td style="text-align:right"><code>0.678 / 0.616</code></td>
+  <td style="text-align:right"><code>0.736 / 0.771</code></td>
+  <td style="text-align:right"><code>0.702 / 0.712</code></td>
+  <td style="text-align:right"><code>0.730 / 0.762</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L28</code></td>
+  <td style="text-align:right"><code>0.831, 0.706</code></td>
+  <td style="text-align:right"><code>0.486</code></td>
+  <td style="text-align:right"><code>0.713 / 0.691</code></td>
+  <td style="text-align:right"><code>0.787 / 0.782</code></td>
+  <td style="text-align:right"><code>0.667 / 0.658</code></td>
+  <td style="text-align:right"><code>0.715 / 0.758</code></td>
+  <td style="text-align:right"><code>0.705 / 0.726</code></td>
+  <td style="text-align:right"><code>0.714 / 0.756</code></td>
+</tr>
+<tr>
+  <td style="text-align:right"><code>L32</code></td>
+  <td style="text-align:right"><code>0.413, 0.475</code></td>
+  <td style="text-align:right"><code>0.390</code></td>
+  <td style="text-align:right"><code>0.729 / 0.705</code></td>
+  <td style="text-align:right"><code>0.794 / 0.810</code></td>
+  <td style="text-align:right"><code>0.650 / 0.648</code></td>
+  <td style="text-align:right"><code>0.689 / 0.774</code></td>
+  <td style="text-align:right"><code>0.682 / 0.739</code></td>
+  <td style="text-align:right"><code>0.700 / 0.780</code></td>
+</tr>
+</tbody>
+</table></div>
+<h3>Appendix B: Qualitative Consistency Under Full-Pool <code>google/gemini-decision-1</code> (<code>102</code> Ghosts vs. <code>1,105</code> <code>CR</code>)</h3>
+<p>Even with those <code>20</code> <code>golds[:8]</code> false <code>CW</code> flips adding label noise to the automated run, every core mechanistic pattern holds:</p>
+<ul>
+<li><strong>Behavioral trade-off (<code>Base -&gt; Instruct</code>):</strong> Base (<code>76.2%</code> acc, <code>80 CW = 4.2%</code>) vs. Instruct (<code>72.9%</code> acc, <code>102 CW = 5.4%</code>); <code>60.0%</code> (<code>48/80</code>) of Base Ghosts are resolved (<code>16</code> right, <code>32</code> <code>UW</code>) while <code>70</code> new Ghosts appear (<code>38</code> Species A, <code>32</code> Species B).</li>
+<li><strong>Mid-layer transfer peak &amp; late-layer collapse:</strong> <code>Base -&gt; Instruct</code> LR peaks at <code>L14</code> (<code>0.803</code> holdout / <code>0.752</code> OOF; Instruct OOF <code>0.778</code> at <code>L14</code> and <code>0.771</code> at <code>L16</code>) and collapses to <code>0.608</code> holdout / <code>0.619</code> OOF by <code>L32</code>, below <code>L21</code> (<code>0.732</code> OOF Instruct).</li>
+<li><strong>Species split at <code>L16</code>:</strong> Species A (<code>n = 38</code>) is caught pre-gen (<code>0.758</code> OOF LR, <code>0.830</code> DiM) and post-gen (<code>0.874</code>); Species B₁ (<code>n = 11</code>) sits at chance pre-gen (<code>0.510</code> OOF LR) before jumping <strong><code>Δ = +3.87</code> logits</strong> to <code>0.843</code> post-gen (<code>0.942</code> <code>-P(True)</code>, <code>mean P(False) = 0.686</code>); Species C (<code>n = 32</code>, containing the <code>20</code> <code>golds[:8]</code> artifacts) shows weak self-critique (<code>mean P(False) = 0.143</code>, <code>-P(True) = 0.593</code>).</li>
+</ul>
+<hr />
+<h2>References</h2>
+<ul>
+<li>Darshan, P., et al. (2026). <em>The Detectability Gap: Hidden Heterogeneity in Hallucination Detection Across Language Models.</em> NeurIPS Global South Workshop.</li>
+<li>Wang, R. Z. (2026). <em>Confidently Wrong: Detecting Hallucinations in Financial Question Answering from LLM Internal States.</em> ICAIF '26.</li>
+<li>Ferrando, J., et al. (2025). <em>Do I Know This Entity? Knowledge Awareness and Hallucinations in Language Models.</em> ICLR 2025.</li>
+<li>Kadavath, S., et al. (2022). <em>Language Models (Mostly) Know What They Know.</em> arXiv:2207.05221.</li>
+<li>Orgad, H., et al. (2025). <em>LLMs Know More Than They Show: On the Intrinsic Representation of LLM Hallucinations.</em> ICLR 2025.</li>
+<li>Simhi, A., et al. (2025). <em>Trust Me, I'm Wrong: LLMs Hallucinate with Certainty Despite Knowing the Answer.</em> EMNLP Findings 2025.</li>
+</ul>
+
+      </article>
+    </main>
+
+    <footer class="site-footer">
+      <a href="../">&larr; Back to home</a>
+      <span><a href="mailto:tripathiraj01@gmail.com">tripathiraj01@gmail.com</a></span>
+    </footer>
+  </div>
+  <script>
+    (function () {
+      var toggle = document.getElementById("theme-toggle");
+      if (toggle) {
+        toggle.addEventListener("click", function () {
+          var current = document.documentElement.getAttribute("data-theme");
+          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var next = current
+            ? (current === "dark" ? "light" : "dark")
+            : (prefersDark ? "light" : "dark");
+          document.documentElement.setAttribute("data-theme", next);
+          localStorage.setItem("rt-theme", next);
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

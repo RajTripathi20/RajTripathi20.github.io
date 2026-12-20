@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Raj Tripathi | Frontier AI Safety CV</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem("rt-theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.setAttribute("data-theme", saved);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="resume-sheet">
+    <div class="resume-actions">
+      <a href="./">&larr; Back to Raj Tripathi</a>
+      <div class="site-nav">
+        <a href="./about.html">About</a>
+        <a href="./resume.pdf">Download PDF</a>
+        <button class="copy-btn" type="button" onclick="window.print()">Print</button>
+        <button
+          id="theme-toggle"
+          class="theme-toggle"
+          type="button"
+          aria-label="Toggle color theme"
+          title="Toggle color theme"
+        >
+          <span aria-hidden="true">&#9680;</span>
+        </button>
+      </div>
+    </div>
+
+    <main>
+      <header class="resume-header">
+        <h1>Raj Tripathi</h1>
+        <div class="resume-contact">
+          Gurugram, India &nbsp;|&nbsp;
+          <a href="mailto:tripathiraj01@gmail.com">tripathiraj01@gmail.com</a> &nbsp;|&nbsp;
+          <a href="https://github.com/RajTripathi20" target="_blank" rel="noopener">github.com/RajTripathi20</a> &nbsp;|&nbsp;
+          <a href="https://rtrip27.substack.com" target="_blank" rel="noopener">rtrip27.substack.com</a> &nbsp;|&nbsp;
+          <a href="https://www.linkedin.com/in/raj-tripathi-59838a193/" target="_blank" rel="noopener">linkedin.com/in/raj-tripathi-59838a193</a>
+        </div>
+      </header>
+
+      <section class="resume-section">
+        <h2>AI Safety Research</h2>
+
+        <div class="resume-entry">
+          <div class="resume-entry-head">
+            <span class="resume-entry-title">Hunting for Escaped AI Agents on the Public Web</span>
+            <span class="resume-entry-meta">Apart Research Hackathon &middot; Dec 2026</span>
+          </div>
+          <ul>
+            <li>Uncovered <strong>12 real boundary-circumvention incidents (8 novel)</strong> across ~5,500 public-web leads while filtering out 50% of apparent spikes as benign false alarms, by building a zero-dependency passive forensics CLI (<code>goal-agent-forensics</code>) across 6 web archives, URL scanners, and GitHub.</li>
+            <li>Eliminated hallucinated citations and post-disclosure copycat noise (<strong>0 audit defects</strong> across 20 incident dossiers) by enforcing pre-evaluation baseline controls and an independent fresh-agent SQLite verification pass. [<a href="https://github.com/RajTripathi20/wild-wild-web/blob/main/paper/manuscript.pdf" target="_blank" rel="noopener">Paper</a> &middot; <a href="https://github.com/RajTripathi20/wild-wild-web" target="_blank" rel="noopener">Code</a>]</li>
+          </ul>
+        </div>
+
+        <div class="resume-entry">
+          <div class="resume-entry-head">
+            <span class="resume-entry-title">AI Safety Framing, Caution Overhead &amp; Multi-Agent Scaling</span>
+            <span class="resume-entry-meta">Independent Study &middot; Dec 2026</span>
+          </div>
+          <ul>
+            <li>Ruled out covert sandbagging (0/80 runs) while isolating a <strong>10.5% token (<em>p</em> = 0.0054) and 14.1% latency caution overhead</strong> on safety-framed codebases across 80 paired Gemini 4 runs, by building a tool-use eval harness rendering 8 Python tasks into syntax-identical capability vs. alignment repos with held-out hidden tests.</li>
+            <li>Replicated multi-agent scaling saturation (<strong>lambda = 0.44</strong>) and exposed cross-worker ownership-silo failures across 15 coupled multi-file security runs by engineering a coordinated agent harness with persistent token-budget governors and dual-oracle grading. [<a href="./writing/alignment-framing-tax.html">Writeup</a> &middot; <a href="https://github.com/RajTripathi20/swarm-alignment-scaling" target="_blank" rel="noopener">Code</a>]</li>
+          </ul>
+        </div>
+
+        <div class="resume-entry">
+          <div class="resume-entry-head">
+            <span class="resume-entry-title">Catching Confident Hallucinations via Activation Probing</span>
+            <span class="resume-entry-meta">Mechanistic Interpretability &middot; Nov 2026</span>
+          </div>
+          <ul>
+            <li>Caught <strong>6x more confident hallucinations than output log-probs at a 5% false-positive rate</strong> (40.0% vs. 6.7% recall across 1,902 TriviaQA questions) by capturing <code>bfloat16</code> residual activations via <code>nnsight</code> hooks and training leak-free single-pass linear probes on Llama-3.1-8B middle layers.</li>
+            <li>Showed post-training preserves mid-layer uncertainty (<strong>0.895 zero-shot AUROC transfer</strong> from Base to Instruct) while rotating late layers toward confident guessing, and rescued <strong>91% of 0-shot lure errors</strong> without weight updates via prompt-format confounder ablations. [<a href="./writing/ghost-hallucinations.html">Writeup</a> &middot; <a href="https://github.com/RajTripathi20/hallucination-detection" target="_blank" rel="noopener">Code</a>]</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="resume-section">
+        <h2>Software &amp; ML Engineering Experience</h2>
+
+        <div class="resume-entry">
+          <div class="resume-entry-head">
+            <span class="resume-entry-title">American Express: Data Scientist &rarr; Senior Data Scientist</span>
+            <span class="resume-entry-meta">Gurugram, India &middot; Jun 2023 - Present</span>
+          </div>
+          <ul>
+            <li>Doubled targeting precision (<strong>2x lift</strong>) and cut pipeline maintenance by <strong>&gt;30x</strong> across a ~$10M recommender portfolio by diagnosing a production proxy-metric misalignment where the model optimized against true intent, redesigning the objective, and driving cross-team rollout.</li>
+            <li>Reduced model complexity by <strong>83% (70+ to 12 features)</strong> under strict regulatory auditability by building distributed PySpark/XGBoost pipelines with systematic feature ablations and SHAP attribution checks.</li>
+            <li>Delivered <strong>+7% incremental revenue lift</strong> under risk guardrails by partnering with product and risk stakeholders to detect an adversarial &ldquo;Bonus Gamers&rdquo; reward-gaming cohort, and upskilled new hires on failure-mode analysis via an interactive AI red-teaming workshop.</li>
+          </ul>
+        </div>
+
+        <div class="resume-entry">
+          <div class="resume-entry-head">
+            <span class="resume-entry-title">Amazon: Software Development Engineer Intern</span>
+            <span class="resume-entry-meta">Hyderabad, India &middot; Jan 2024 - Jun 2024</span>
+          </div>
+          <ul>
+            <li>Cut global logistics search latency by <strong>10x</strong> in production by owning an end-to-end <strong>5-package migration</strong> (DynamoDB to AWS OpenSearch, Lambda, and S3), spanning system design, multi-team shared-database coordination, backend/API integration, frontend wiring, and staged production dial-up.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="resume-section">
+        <h2>Education</h2>
+        <div class="resume-entry">
+          <div class="resume-entry-head">
+            <span class="resume-entry-title">BITS Pilani (Hyderabad Campus): B.E. Computer Science &amp; M.Sc. Mathematics (Dual Degree)</span>
+            <span class="resume-entry-meta">Aug 2019 - Jun 2024</span>
+          </div>
+          <ul>
+            <li><strong>CGPA: 9.12 / 10.0</strong> | Coursework: Deep Learning, Optimization, Design &amp; Analysis of Algorithms, Distributed Systems.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="resume-section">
+        <h2>Certifications, Safety Coursework &amp; RE/RS Stack</h2>
+        <div class="resume-entry">
+          <ul>
+            <li><strong>Certifications &amp; Honors:</strong> <strong>PyTorch for Deep Learning Professional Certificate</strong> (DeepLearning.AI, 2026: Advanced Architectures &amp; MLOps); <strong>BlueDot Impact AI Strategy Course</strong> (Certified, 2026); <strong>ARENA 3.0</strong> Alignment &amp; Mechanistic Interpretability Curriculum (self-study); <strong>Expert on Codeforces</strong>.</li>
+            <li><strong>RE / RS Stack:</strong> Agentic &amp; Multi-Agent Eval Harnesses, White-Box Activation Probing (<code>nnsight</code>, PyTorch, HuggingFace <code>bfloat16</code>), Leak-Free Paired &amp; Permutation Testing, Large-Codebase Systems Engineering (Python, C++, TypeScript, AWS/GCP, PySpark/SQL).</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script>
+    (function () {
+      var toggle = document.getElementById("theme-toggle");
+      if (toggle) {
+        toggle.addEventListener("click", function () {
+          var current = document.documentElement.getAttribute("data-theme");
+          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var next = current
+            ? (current === "dark" ? "light" : "dark")
+            : (prefersDark ? "light" : "dark");
+          document.documentElement.setAttribute("data-theme", next);
+          localStorage.setItem("rt-theme", next);
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

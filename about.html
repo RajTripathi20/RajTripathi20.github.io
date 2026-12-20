@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>About | Raj Tripathi</title>
+  <meta
+    name="description"
+    content="On trying a lot of things, keeping my hands moving, and finding technical AI safety."
+  />
+  <link rel="stylesheet" href="./styles.css" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem("rt-theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.setAttribute("data-theme", saved);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="container">
+    <header class="site-header">
+      <a class="site-name" href="./">Raj Tripathi</a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="./about.html" aria-current="page">About</a>
+        <a href="./#research">Research</a>
+        <a href="./#writing">Writing</a>
+        <a href="./resume.pdf">CV / Resume</a>
+        <button
+          id="theme-toggle"
+          class="theme-toggle"
+          type="button"
+          aria-label="Toggle color theme"
+          title="Toggle color theme"
+        >
+          <span aria-hidden="true">&#9680;</span>
+        </button>
+      </nav>
+    </header>
+
+    <main>
+      <article class="about-essay">
+        <h1 class="greeting">On trying a lot of things</h1>
+
+        <p>
+          A close friend once teased me: <em>"Raj Tripathi! The guy who tries to do
+          everything and ends up doing nothing."</em>
+        </p>
+
+        <p>
+          It stung for a second, mostly because a good chunk of it was fair. Part of me
+          would love the pure joy of becoming ridiculously good at just one craft (basketball,
+          stage hypnosis, singing, competitive programming). Another part of me is wired to
+          care a lot about working on important problems, and gets restless if something
+          feels small.
+        </p>
+
+        <p>
+          For a while in college, my mind couldn't keep up with my hands, and ambition
+          without joy didn't really work. Instead of getting great at one "smaller" thing, I
+          spread myself thin across everything that sounded grand or interesting: math and
+          CS courses, entrepreneurship, quantum computing, cosmology, P vs. NP rabbit holes,
+          and random research detours. Whenever something was fun, I felt guilty that it
+          wasn't important enough; whenever something felt important, I couldn't sustain
+          pure grit if it wasn't fun.
+        </p>
+
+        <p>
+          After college I tried flipping the order. For a little while I loosened my grip on
+          grand plans, kept my hands moving anyway, and decided to make ambition fun. A lot
+          of how I think about work now comes from
+          <a href="https://paulgraham.com/greatwork.html" target="_blank" rel="noopener">Paul Graham's <em>How to Do Great Work</em></a>
+          (I literally carry a printed copy in my bag) and <em>Zero to One</em>'s push to
+          aim for 10x leaps instead of bare-minimum increments. In practice, it boiled down
+          to three simple rules:
+        </p>
+
+        <ol class="about-rules">
+          <li>
+            <strong>Make fun non-negotiable.</strong> Fun doesn't come automatically when
+            you're wired to optimize everything. Treating enjoyment as important in its own
+            right made it much easier to actually live: hitting the gym, trying to sing,
+            going out, and getting lost in long philosophical conversations with friends.
+          </li>
+          <li>
+            <strong>Love hard things and stay upwind.</strong> Don't sit around waiting for
+            a grand calling. Pick something genuinely hard whose direction has a positive
+            dot product with where you roughly want to end up, and tweak your daily habits
+            until you genuinely enjoy doing the reps.
+          </li>
+          <li>
+            <strong>Cast a wide net, and move on cleanly once you've learned what you came
+            for.</strong> Don't quit just because something gets hard or boring, but don't
+            hesitate to close a chapter once you've taken the lesson out of it.
+          </li>
+        </ol>
+
+        <p>
+          Over the past couple of years, that meant shipping a couple dozen weekend builds
+          and throwaway experiments across AI tools, startups, micro-SaaS apps, AR, quant
+          trading, neuroscience, my own newsletter, and a live 3D
+          <a href="https://rtrip27.substack.com/p/two-sleepless-nights" target="_blank" rel="noopener">"see what the plane sees" flight tracker</a>.
+          None of those was the end goal, and I don't regret a single one. They kept my
+          hands sharp and taught me how to get unstuck.
+        </p>
+
+        <p>
+          What I've realized since is that you don't actually have to give up ambition; you
+          just have to temper it with genuine curiosity so your mind and hands pull in the
+          same direction. Technical AI safety is the first field I've found that feels both
+          ridiculously fun to work on day-to-day and outrageously important. My current
+          ambition is simple: make meaningful contributions to making AI go well, and stick
+          with it for the long haul.
+        </p>
+
+        <p class="about-signoff">
+          If any of this resonates, or if you're working on alignment, evals, or weird side
+          projects of your own, say hi at
+          <span class="email-group">
+            <a id="about-email-link" href="mailto:tripathiraj01@gmail.com">tripathiraj01@gmail.com</a>
+            <button
+              id="copy-email"
+              class="copy-btn"
+              type="button"
+              data-email="tripathiraj01@gmail.com"
+              aria-label="Copy email address"
+            >copy</button>
+          </span>
+          or check out my <a href="./#research">recent research</a>.
+        </p>
+      </article>
+    </main>
+
+    <footer class="site-footer">
+      <a href="./">&larr; Back to home</a>
+      <span><a href="mailto:tripathiraj01@gmail.com">tripathiraj01@gmail.com</a></span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var toggle = document.getElementById("theme-toggle");
+      if (toggle) {
+        toggle.addEventListener("click", function () {
+          var current = document.documentElement.getAttribute("data-theme");
+          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var next = current
+            ? (current === "dark" ? "light" : "dark")
+            : (prefersDark ? "light" : "dark");
+          document.documentElement.setAttribute("data-theme", next);
+          localStorage.setItem("rt-theme", next);
+        });
+      }
+
+      var copyBtn = document.getElementById("copy-email");
+      var emailLink = document.getElementById("about-email-link");
+      function copyEmailAddress() {
+        if (!copyBtn) return;
+        var email = copyBtn.getAttribute("data-email");
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(email).then(function () {
+            copyBtn.textContent = "copied!";
+            copyBtn.setAttribute("data-copied", "true");
+            setTimeout(function () {
+              copyBtn.textContent = "copy";
+              copyBtn.removeAttribute("data-copied");
+            }, 1800);
+          });
+        }
+      }
+      if (copyBtn) {
+        copyBtn.addEventListener("click", copyEmailAddress);
+      }
+      if (emailLink) {
+        emailLink.addEventListener("click", copyEmailAddress);
+      }
+    })();
+  </script>
+</body>
+</html>

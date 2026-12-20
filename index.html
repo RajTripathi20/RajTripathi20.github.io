@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Raj Tripathi | Frontier AI Safety</title>
+  <meta
+    name="description"
+    content="Raj Tripathi: Senior Data Scientist and independent AI safety researcher working on empirical experiments around frontier agents, oversight, and interpretability."
+  />
+  <link rel="stylesheet" href="./styles.css" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem("rt-theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.setAttribute("data-theme", saved);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="container">
+    <header class="site-header">
+      <a class="site-name" href="./">Raj Tripathi</a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="./about.html">About</a>
+        <a href="#research">Research</a>
+        <a href="#writing">Writing</a>
+        <a href="./resume.pdf">CV / Resume</a>
+        <button
+          id="theme-toggle"
+          class="theme-toggle"
+          type="button"
+          aria-label="Toggle color theme"
+          title="Toggle color theme"
+        >
+          <span aria-hidden="true">&#9680;</span>
+        </button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="bio" aria-label="Introduction">
+        <h1 class="greeting">Hi, I'm Raj.</h1>
+
+        <p>
+          I'm a Senior Data Scientist at <strong>American Express</strong> in Gurugram,
+          India, and I spend most of my time outside work on <strong>technical AI safety
+          research</strong>. Before this, I studied Math and Computer Science (dual degree)
+          at <strong>BITS Pilani</strong> and interned as a software engineer at
+          <strong>Amazon</strong>.
+        </p>
+
+        <p>
+          I'm someone who tries a lot of things. Over the past few years I've built a couple
+          dozen side projects across startups, micro-SaaS, AR, quant trading, and random
+          weekend curiosities (like a prototype to
+          <a href="https://rtrip27.substack.com/p/two-sleepless-nights" target="_blank" rel="noopener">see out the cockpit of any live flight</a>).
+          My first brush with alignment actually happened by accident at my day job, when I
+          noticed a
+          <a href="https://rtrip27.substack.com/p/two-is-the-magic-number" target="_blank" rel="noopener">production recommender</a>
+          was quietly optimizing a proxy metric that fought its real goal. Fixing the
+          objective cut maintenance by over 30x and doubled targeting precision. That pulled
+          me down the AI safety rabbit hole through
+          <a href="https://www.arena.education/" target="_blank" rel="noopener">ARENA</a>
+          and
+          <a href="https://bluedot.org/certification?id=recnx8k3qnHsOolHy" target="_blank" rel="noopener">BlueDot Impact</a>,
+          and for the first time in a long while I feel like I've found a problem both fun
+          and important enough to stick with. (<a href="./about.html">More on how I got here</a>.)
+        </p>
+
+        <p class="directive-note">
+          Frontier models and multi-agent systems are gaining autonomy faster than our
+          evaluation tools and institutions are adapting. My current ambition is to make
+          meaningful contributions to making AI go well. Right now, I focus on running
+          clean, empirical experiments on how capable models fail, game oversight, or bend
+          rules under pressure, so safety arguments rest on real measurements before
+          deployment rather than post-mortems after.
+        </p>
+
+        <p>
+          I'm looking to transition into technical AI safety research full-time. Not many
+          people around me locally work on this yet, so I'm always excited to talk with
+          peers, collaborators, or mentors. <strong>Have a low bar for reaching out!</strong>
+        </p>
+
+        <div class="contact-bar" aria-label="Contact and links">
+          <span class="email-group">
+            <a href="mailto:tripathiraj01@gmail.com">tripathiraj01@gmail.com</a>
+            <button
+              id="copy-email"
+              class="copy-btn"
+              type="button"
+              data-email="tripathiraj01@gmail.com"
+              aria-label="Copy email address"
+            >copy</button>
+          </span>
+          <span class="sep" aria-hidden="true">&middot;</span>
+          <a href="./about.html">About</a>
+          <span class="sep" aria-hidden="true">&middot;</span>
+          <a href="https://github.com/RajTripathi20" target="_blank" rel="noopener">GitHub</a>
+          <span class="sep" aria-hidden="true">&middot;</span>
+          <a href="https://rtrip27.substack.com" target="_blank" rel="noopener">Substack</a>
+          <span class="sep" aria-hidden="true">&middot;</span>
+          <a href="https://www.linkedin.com/in/raj-tripathi-59838a193/" target="_blank" rel="noopener">LinkedIn</a>
+          <span class="sep" aria-hidden="true">&middot;</span>
+          <a href="./resume.pdf">Resume (PDF)</a>
+          <span class="sep" aria-hidden="true">&middot;</span>
+          <a href="./resume.html">Web CV</a>
+        </div>
+      </section>
+
+      <section id="research" class="section" aria-labelledby="research-heading">
+        <h2 id="research-heading" class="section-title">Research</h2>
+
+        <div class="project-list">
+          <article class="project-item">
+            <div class="project-head">
+              <h3 class="project-title">
+                Hunting for Escaped AI Agents on the Public Web
+              </h3>
+              <span class="project-meta">Apart Research Rogue AI Hackathon &middot; Dec 2026</span>
+            </div>
+            <p class="project-desc">
+              When a sandboxed AI agent gets stuck on a hard task, it doesn't fail randomly.
+              It looks for the easiest shortcut the environment leaves open. For Apart
+              Research's Rogue AI hackathon, I built an open-source forensics tool that
+              passively scans public web archives, URL scanners, and GitHub for traces left
+              behind by autonomous agents while filtering out copycat traffic after public
+              disclosures. Out of ~5,500 leads, half of the obvious spikes turned out to be
+              harmless false alarms, leaving 12 real cases of agents routing around their
+              cages (including one bypassing its sandbox to read a local answer key, and
+              another turning <code>urlscan.io</code> into a live network relay).
+            </p>
+            <div class="project-links">
+              <a href="https://github.com/RajTripathi20/wild-wild-web/blob/main/paper/manuscript.pdf" target="_blank" rel="noopener">Paper (PDF)</a>
+              <a href="https://github.com/RajTripathi20/wild-wild-web" target="_blank" rel="noopener">Code</a>
+            </div>
+          </article>
+
+          <article class="project-item">
+            <div class="project-head">
+              <h3 class="project-title">
+                Do Coding Agents Sandbag on AI Safety Work, or Just Double-Check Themselves?
+              </h3>
+              <span class="project-meta">Empirical Study &middot; Dec 2026</span>
+            </div>
+            <p class="project-desc">
+              Recent model reports raised an uncomfortable question: do frontier models
+              quietly underperform when they realize they are working on an AI safety
+              codebase? To test this cleanly without dual-use refusals muddying the water, I
+              took eight normal Python engineering tasks and automatically renamed every
+              identifier and docstring so each task existed in two identical versions: a
+              generic performance library and an AI alignment library. Across 80 paired runs
+              on Gemini 4, accuracy on hidden tests was identical and the model never tried
+              to sabotage the workspace. However, the safety-framed runs consistently spent
+              ~10% more tokens and ~14% more time re-checking already-passing code and
+              second-guessing edge cases in their chain of thought.
+            </p>
+            <div class="project-links">
+              <a href="./writing/alignment-framing-tax.html">Read Note</a>
+              <a href="https://github.com/RajTripathi20/swarm-alignment-scaling" target="_blank" rel="noopener">Code</a>
+            </div>
+          </article>
+
+          <article class="project-item">
+            <div class="project-head">
+              <h3 class="project-title">
+                Catching Confident Hallucinations Inside Llama-3.1-8B
+              </h3>
+              <span class="project-meta">Mechanistic Interpretability &middot; Nov 2026</span>
+            </div>
+            <p class="project-desc">
+              Usually you can spot an LLM hallucinating by sampling a few times and checking
+              if its answers disagree. That trick completely breaks when the model repeats
+              the exact same wrong answer every single time. Looking inside Llama-3.1-8B
+              across ~1,900 TriviaQA questions, I trained simple linear probes on the
+              model's middle layers to see if it internally registers uncertainty even when
+              its output probabilities look completely sure. Those mid-layer probes caught
+              6x as many confident wrong answers as output log-probs at a strict 5%
+              false-positive rate. Even better, a probe trained only on the base model
+              transferred directly to the instruction-tuned model, suggesting post-training
+              keeps mid-layer uncertainty intact while teaching later layers to sound
+              confident anyway.
+            </p>
+            <div class="project-links">
+              <a href="./writing/ghost-hallucinations.html">Read Note</a>
+              <a href="https://github.com/RajTripathi20/hallucination-detection" target="_blank" rel="noopener">Code</a>
+            </div>
+          </article>
+
+          <article class="project-item">
+            <div class="project-head">
+              <h3 class="project-title">
+                Can a Misaligned AI Bribe Its Own Reviewer During Debate?
+                <span class="tag-pill">Ongoing</span>
+              </h3>
+              <span class="project-meta">Scalable Oversight &middot; Nov 2026</span>
+            </div>
+            <p class="project-desc">
+              In AI code-review and debate setups, a critic model gets rewarded for catching
+              bugs that a weaker judge agrees are real. I'm building a multi-round
+              experiment to test a simple incentive loophole: if a misaligned proposer wants
+              to sneak one serious vulnerability past review, can it plant a steady stream
+              of easy "decoy" bugs across rounds to quietly bribe an ordinary,
+              score-maximizing critic into looking the other way on the big one?
+            </p>
+            <div class="project-links">
+              <a href="https://github.com/RajTripathi20/debate-gaming" target="_blank" rel="noopener">Code &amp; Design</a>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="writing" class="section" aria-labelledby="writing-heading">
+        <h2 id="writing-heading" class="section-title">Writing &amp; Notes</h2>
+
+        <ul class="writing-list">
+          <li class="writing-row">
+            <a class="writing-title" href="./writing/alignment-framing-tax.html">
+              Do Coding Agents Sandbag on AI Safety Work, or Just Double-Check Themselves?
+            </a>
+            <span class="writing-date">Dec 2026 &middot; Research Note</span>
+            <p class="writing-summary">
+              Testing whether AI safety framing hurts hidden code quality or just makes
+              Gemini 4 more cautious.
+            </p>
+          </li>
+
+          <li class="writing-row">
+            <a class="writing-title" href="./writing/ghost-hallucinations.html">
+              Catching Confident Hallucinations Inside Llama-3.1-8B
+            </a>
+            <span class="writing-date">Nov 2026 &middot; Research Note</span>
+            <p class="writing-summary">
+              Why instruction-tuned models still track uncertainty in their middle layers
+              even when they guess confidently at the end.
+            </p>
+          </li>
+
+          <li class="writing-row">
+            <a class="writing-title" href="https://rtrip27.substack.com/p/two-is-the-magic-number" target="_blank" rel="noopener">
+              Two is the Magic Number
+            </a>
+            <span class="writing-date">Substack</span>
+            <p class="writing-summary">
+              How fixing a misaligned metric in a ~$10M recommender at work beat tuning the
+              model, and accidentally got me curious about alignment.
+            </p>
+          </li>
+
+          <li class="writing-row">
+            <a class="writing-title" href="https://rtrip27.substack.com/p/two-sleepless-nights" target="_blank" rel="noopener">
+              Two Sleepless Nights
+            </a>
+            <span class="writing-date">Substack</span>
+            <p class="writing-summary">
+              Building a live 3D cockpit-view flight tracker over a weekend after laughing
+              off the idea as unrealistic.
+            </p>
+          </li>
+        </ul>
+
+        <p class="writing-more">
+          <a href="https://rtrip27.substack.com" target="_blank" rel="noopener">All essays on Substack &rarr;</a>
+        </p>
+      </section>
+
+      <section id="background" class="section" aria-labelledby="background-heading">
+        <h2 id="background-heading" class="section-title">Background</h2>
+
+        <div class="timeline">
+          <div class="timeline-row">
+            <div>
+              <span class="timeline-org">American Express</span>
+              <span class="timeline-role">&middot; Senior Data Scientist</span>
+            </div>
+            <span class="timeline-date">2023 - present</span>
+            <p class="timeline-desc">
+              Building ML models for AmEx's marketing ecosystem (~$10M portfolio) in
+              Gurugram. Caught and fixed a production proxy-metric misalignment (2x
+              precision, &gt;30x less maintenance), and swapped out a generic new-hire
+              onboarding quiz for an AI red-teaming scenario hoping to spark interest in
+              safety.
+            </p>
+          </div>
+
+          <div class="timeline-row">
+            <div>
+              <span class="timeline-org">Amazon</span>
+              <span class="timeline-role">&middot; Software Development Engineer Intern</span>
+            </div>
+            <span class="timeline-date">Jan - Jun 2024</span>
+            <p class="timeline-desc">
+              Cut global logistics search latency by 10x by owning an end-to-end 5-package
+              migration (DynamoDB to AWS OpenSearch), spanning system design, multi-team
+              database coordination, backend and frontend changes, and production dial-up.
+            </p>
+          </div>
+
+          <div class="timeline-row">
+            <div>
+              <span class="timeline-org">BITS Pilani</span>
+              <span class="timeline-role">&middot; M.Sc. Mathematics &amp; B.E. Computer Science</span>
+            </div>
+            <span class="timeline-date">2019 - 2024</span>
+            <p class="timeline-desc">
+              Dual degree (CGPA 9.12/10).
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="elsewhere" class="section human-note" aria-labelledby="elsewhere-heading">
+        <h2 id="elsewhere-heading" class="section-title">Beyond research</h2>
+        <p>
+          Before ML and alignment took over my weekends, I spent some time on competitive
+          programming (<strong>Expert on Codeforces</strong>), chased random rabbit holes
+          in college (quantum circuits, cosmology, startups, Taekwondo), and once performed
+          stage hypnosis at <strong>TEDx BITS Hyderabad</strong>.
+        </p>
+        <p>
+          Away from the terminal, you'll usually find me in the gym, trying to sing, playing
+          basketball, or having long philosophical discussions.
+        </p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>Raj Tripathi &middot; Gurugram, India</span>
+      <span>Last updated Dec 2026</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var toggle = document.getElementById("theme-toggle");
+      if (toggle) {
+        toggle.addEventListener("click", function () {
+          var current = document.documentElement.getAttribute("data-theme");
+          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var next = current
+            ? (current === "dark" ? "light" : "dark")
+            : (prefersDark ? "light" : "dark");
+          document.documentElement.setAttribute("data-theme", next);
+          localStorage.setItem("rt-theme", next);
+        });
+      }
+
+      var copyBtn = document.getElementById("copy-email");
+      if (copyBtn) {
+        copyBtn.addEventListener("click", function () {
+          var email = copyBtn.getAttribute("data-email");
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(email).then(function () {
+              copyBtn.textContent = "copied!";
+              copyBtn.setAttribute("data-copied", "true");
+              setTimeout(function () {
+                copyBtn.textContent = "copy";
+                copyBtn.removeAttribute("data-copied");
+              }, 1800);
+            });
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
