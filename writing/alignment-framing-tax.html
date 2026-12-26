@@ -435,7 +435,7 @@
 
     <footer class="site-footer">
       <a href="../">&larr; Back to home</a>
-      <span><a href="mailto:tripathiraj01@gmail.com">tripathiraj01@gmail.com</a></span>
+      <span><a class="js-email" data-u="rajtripathi.research" data-d="gmail.com" href="#contact">rajtripathi.research [at] gmail [dot] com</a></span>
     </footer>
   </div>
   <script>
@@ -452,6 +452,12 @@
           localStorage.setItem("rt-theme", next);
         });
       }
+
+      document.querySelectorAll(".js-email").forEach(function (el) {
+        var addr = el.getAttribute("data-u") + "@" + el.getAttribute("data-d");
+        el.setAttribute("href", "mailto:" + addr);
+        el.textContent = addr;
+      });
     })();
   </script>
 </body>
